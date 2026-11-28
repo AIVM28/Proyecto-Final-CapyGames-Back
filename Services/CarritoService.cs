@@ -26,6 +26,8 @@ public class CarritoService : ICarritoService
     {
         var carrito = ObtenerOCrearCarrito(usuarioId);
 
+        CargarDetallesCarrito(carrito);
+
         return CrearRespuesta(carrito);
     }
 
@@ -184,6 +186,34 @@ public class CarritoService : ICarritoService
         );
 
         return true;
+    }
+
+    // Recuperar los detalles y relacionarlos con sus productos
+    private void CargarDetallesCarrito(Carrito carrito)
+    {
+        var productos = _productoRepository.ObtenerTodos();
+
+        var detalles = new List<DetalleCarrito>();
+
+        foreach (var producto in productos)
+        {
+            var detalle = _detalleService.ObtenerPorProducto(
+                carrito.Id,
+                producto.Id
+            );
+
+            if (detalle == null)
+            {
+                continue;
+            }
+
+            detalle.Carrito = carrito;
+            detalle.Producto = producto;
+
+            detalles.Add(detalle);
+        }
+
+        carrito.DetallesCarrito = detalles;
     }
 
     // Obtener el carrito existente o crear uno nuevo

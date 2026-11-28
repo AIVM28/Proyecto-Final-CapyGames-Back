@@ -1,7 +1,4 @@
 
-using Microsoft.EntityFrameworkCore;
-
-using Proyecto_Final_CapyGames_Back.Data;
 using Proyecto_Final_CapyGames_Back.DTOs;
 using Proyecto_Final_CapyGames_Back.Models;
 using Proyecto_Final_CapyGames_Back.Repositories;
@@ -10,24 +7,24 @@ namespace Proyecto_Final_CapyGames_Back.Services;
 
 public class PedidoService : IPedidoService
 {
-    private readonly PostgreSqlDbContext _context;
     private readonly IPedidoRepository _pedidoRepository;
     private readonly ICarritoRepository _carritoRepository;
+    private readonly ICarritoService _carritoService;
     private readonly IDetalleCarritoService _detalleCarritoService;
     private readonly IProductoRepository _productoRepository;
     private readonly IDireccionRepository _direccionRepository;
 
     public PedidoService(
-        PostgreSqlDbContext context,
         IPedidoRepository pedidoRepository,
         ICarritoRepository carritoRepository,
+        ICarritoService carritoService,
         IDetalleCarritoService detalleCarritoService,
         IProductoRepository productoRepository,
         IDireccionRepository direccionRepository)
     {
-        _context = context;
         _pedidoRepository = pedidoRepository;
         _carritoRepository = carritoRepository;
+        _carritoService = carritoService;
         _detalleCarritoService = detalleCarritoService;
         _productoRepository = productoRepository;
         _direccionRepository = direccionRepository;
@@ -40,123 +37,147 @@ public class PedidoService : IPedidoService
     {
         string metodoPago = NormalizarMetodoPago(solicitud.MetodoPago);
 
-        using var transaccion = _context.Database.BeginTransaction();
+        // Validar que la dirección pertenezca al usuario
+        var direccion = _direccionRepository.ObtenerPorId(
+            solicitud.DireccionId,
+            usuarioId
+        );
 
-        try
+        if (direccion == null)
         {
-            var direccion = _direccionRepository.ObtenerPorId(
-                solicitud.DireccionId,
-                usuarioId
+            throw new KeyNotFoundException(
+                "La dirección no existe o no pertenece al usuario."
+            );
+        }
+
+        // Obtener carrito con sus artículos relacionados
+        var carritoRespuesta = _carritoService.ObtenerCarrito(usuarioId);
+
+        if (!carritoRespuesta.Items.Any())
+        {
+            throw new InvalidOperationException(
+                "El carrito está vacío."
+            );
+        }
+
+        var carrito = _carritoRepository.ObtenerPorUsuario(usuarioId);
+
+        if (carrito == null)
+        {
+            throw new InvalidOperationException(
+                "No se encontró el carrito del usuario."
+            );
+        }
+
+        decimal subtotal = 0m;
+
+        var productosPedido = new List<(DetalleCarritoRespuestaDto Item, Producto Producto)>();
+
+        // Validar productos y calcular subtotal antes de modificar datos
+        foreach (var item in carritoRespuesta.Items)
+        {
+            var producto = _productoRepository.ObtenerPorId(
+                item.ProductoId
             );
 
-            if (direccion == null)
-            {
-                throw new KeyNotFoundException(
-                    "La dirección no existe o no pertenece al usuario."
-                );
-            }
-
-            var carrito = _carritoRepository.ObtenerPorUsuario(usuarioId);
-
-            if (carrito == null || !carrito.DetallesCarrito.Any())
+            if (producto == null || !producto.Activo || producto.Stock <= 0)
             {
                 throw new InvalidOperationException(
-                    "El carrito está vacío."
+                    "Uno de los productos ya no está disponible."
                 );
             }
 
-            decimal subtotal = 0;
-
-            var detallesPedido = new List<DetallePedido>();
-
-            foreach (var item in carrito.DetallesCarrito)
+            if (producto.Stock < item.Cantidad)
             {
-                var producto = item.Producto
-                    ?? _productoRepository.ObtenerPorId(item.ProductoId);
-
-                if (producto == null || !producto.Activo)
-                {
-                    throw new InvalidOperationException(
-                        "Uno de los productos ya no está disponible."
-                    );
-                }
-
-                if (producto.Stock < item.Cantidad)
-                {
-                    throw new InvalidOperationException(
-                        $"Stock insuficiente para {producto.Nombre}."
-                    );
-                }
-
-                decimal precio = producto.Precio;
-                decimal importe = precio * item.Cantidad;
-
-                subtotal += importe;
-
-                producto.Stock -= item.Cantidad;
-
-                detallesPedido.Add(new DetallePedido
-                {
-                    ProductoId = producto.Id,
-                    Producto = producto,
-                    Cantidad = item.Cantidad,
-                    PrecioUnitario = precio,
-                    Subtotal = importe
-                });
-            }
-
-            decimal costoEnvio = subtotal < 999m ? 99m : 0m;
-
-            var pedido = new Pedido
-            {
-                UsuarioId = usuarioId,
-                DireccionId = direccion.Id,
-                Fecha = DateTime.UtcNow,
-                Subtotal = subtotal,
-                CostoEnvio = costoEnvio,
-                Total = subtotal + costoEnvio,
-                MetodoPago = metodoPago,
-                Estado = "Pendiente",
-                DetallesPedido = detallesPedido
-            };
-
-            _pedidoRepository.Agregar(pedido);
-
-            pedido.Folio = pedido.Id;
-
-            _pedidoRepository.GuardarCambios();
-
-            foreach (var detalle in carrito.DetallesCarrito.ToList())
-            {
-                bool eliminado = _detalleCarritoService.Eliminar(
-                    detalle.Id,
-                    carrito.Id
+                throw new InvalidOperationException(
+                    $"Stock insuficiente para {producto.Nombre}."
                 );
-
-                if (!eliminado)
-                {
-                    throw new InvalidOperationException(
-                        "No se pudo vaciar el carrito."
-                    );
-                }
             }
 
-            _carritoRepository.ActualizarFecha(
-                carrito.Id,
-                DateTime.UtcNow
+            subtotal += producto.Precio * item.Cantidad;
+
+            productosPedido.Add((item, producto));
+        }
+
+        decimal costoEnvio = subtotal < 999m ? 99m : 0m;
+
+        var detallesPedido = productosPedido.Select(elemento =>
+            new DetallePedido
+            {
+                ProductoId = elemento.Producto.Id,
+                Producto = elemento.Producto,
+                Cantidad = elemento.Item.Cantidad,
+                PrecioUnitario = elemento.Producto.Precio,
+                Subtotal = elemento.Producto.Precio * elemento.Item.Cantidad
+            }
+        ).ToList();
+
+        var pedido = new Pedido
+        {
+            UsuarioId = usuarioId,
+            DireccionId = direccion.Id,
+            Fecha = DateTime.UtcNow,
+            Subtotal = subtotal,
+            CostoEnvio = costoEnvio,
+            Total = subtotal + costoEnvio,
+            MetodoPago = metodoPago,
+            Estado = "Pendiente",
+            DetallesPedido = detallesPedido
+        };
+
+        // Descontar y guardar el inventario
+        foreach (var elemento in productosPedido)
+        {
+            var producto = elemento.Producto;
+
+            producto.Stock -= elemento.Item.Cantidad;
+
+            bool actualizado = _productoRepository.Actualizar(
+                producto.Id,
+                producto
             );
 
-            transaccion.Commit();
-
-            var pedidoGuardado = _pedidoRepository.ObtenerPorId(pedido.Id);
-
-            return CrearRespuesta(pedidoGuardado ?? pedido);
+            if (!actualizado)
+            {
+                throw new InvalidOperationException(
+                    "No se pudo actualizar el inventario."
+                );
+            }
         }
-        catch
+
+        // Guardar pedido en JSON
+        var pedidoGuardado = _pedidoRepository.Agregar(pedido);
+
+        pedidoGuardado.Folio = pedidoGuardado.Id;
+
+        _pedidoRepository.GuardarCambios();
+
+        // Vaciar los artículos del carrito
+        foreach (var item in carritoRespuesta.Items)
         {
-            transaccion.Rollback();
-            throw;
+            bool eliminado = _detalleCarritoService.Eliminar(
+                item.Id,
+                carrito.Id
+            );
+
+            if (!eliminado)
+            {
+                throw new InvalidOperationException(
+                    "No se pudo vaciar el carrito."
+                );
+            }
         }
+
+        _carritoRepository.ActualizarFecha(
+            carrito.Id,
+            DateTime.UtcNow
+        );
+
+        var pedidoFinal = _pedidoRepository.ObtenerPorId(
+            pedidoGuardado.Id
+        );
+
+        return CrearRespuesta(pedidoFinal ?? pedidoGuardado);
     }
 
     // Consultar pedidos del usuario
@@ -170,7 +191,10 @@ public class PedidoService : IPedidoService
     // Consultar detalle de un pedido del usuario
     public PedidoRespuestaDto? ObtenerDetalle(int id, int usuarioId)
     {
-        var pedido = _pedidoRepository.ObtenerPorIdUsuario(id, usuarioId);
+        var pedido = _pedidoRepository.ObtenerPorIdUsuario(
+            id,
+            usuarioId
+        );
 
         return pedido == null ? null : CrearRespuesta(pedido);
     }
@@ -178,42 +202,30 @@ public class PedidoService : IPedidoService
     // Cancelar pedido pendiente del cliente
     public bool Cancelar(int id, int usuarioId)
     {
-        using var transaccion = _context.Database.BeginTransaction();
+        var pedido = _pedidoRepository.ObtenerPorIdUsuario(
+            id,
+            usuarioId
+        );
 
-        try
+        if (pedido == null)
         {
-            var pedido = _pedidoRepository.ObtenerPorIdUsuario(
-                id,
-                usuarioId
+            return false;
+        }
+
+        if (pedido.Estado != "Pendiente")
+        {
+            throw new InvalidOperationException(
+                "Solamente se pueden cancelar pedidos pendientes."
             );
-
-            if (pedido == null)
-            {
-                return false;
-            }
-
-            if (pedido.Estado != "Pendiente")
-            {
-                throw new InvalidOperationException(
-                    "Solamente se pueden cancelar pedidos pendientes."
-                );
-            }
-
-            RestaurarInventario(pedido);
-
-            pedido.Estado = "Cancelado";
-
-            _pedidoRepository.GuardarCambios();
-
-            transaccion.Commit();
-
-            return true;
         }
-        catch
-        {
-            transaccion.Rollback();
-            throw;
-        }
+
+        RestaurarInventario(pedido);
+
+        pedido.Estado = "Cancelado";
+
+        _pedidoRepository.GuardarCambios();
+
+        return true;
     }
 
     // Consultar pedidos para administración
@@ -233,50 +245,38 @@ public class PedidoService : IPedidoService
     {
         string nuevoEstado = NormalizarEstado(estado);
 
-        using var transaccion = _context.Database.BeginTransaction();
+        var pedido = _pedidoRepository.ObtenerPorId(id);
 
-        try
+        if (pedido == null)
         {
-            var pedido = _pedidoRepository.ObtenerPorId(id);
-
-            if (pedido == null)
-            {
-                return false;
-            }
-
-            bool transicionValida = pedido.Estado switch
-            {
-                "Pendiente" => nuevoEstado is "Pagado" or "Cancelado",
-                "Pagado" => nuevoEstado is "Enviado" or "Cancelado",
-                "Enviado" => nuevoEstado == "Entregado",
-                _ => false
-            };
-
-            if (!transicionValida)
-            {
-                throw new InvalidOperationException(
-                    $"No se puede cambiar de {pedido.Estado} a {nuevoEstado}."
-                );
-            }
-
-            if (nuevoEstado == "Cancelado")
-            {
-                RestaurarInventario(pedido);
-            }
-
-            pedido.Estado = nuevoEstado;
-
-            _pedidoRepository.GuardarCambios();
-
-            transaccion.Commit();
-
-            return true;
+            return false;
         }
-        catch
+
+        bool transicionValida = pedido.Estado switch
         {
-            transaccion.Rollback();
-            throw;
+            "Pendiente" => nuevoEstado is "Pagado" or "Cancelado",
+            "Pagado" => nuevoEstado is "Enviado" or "Cancelado",
+            "Enviado" => nuevoEstado == "Entregado",
+            _ => false
+        };
+
+        if (!transicionValida)
+        {
+            throw new InvalidOperationException(
+                $"No se puede cambiar de {pedido.Estado} a {nuevoEstado}."
+            );
         }
+
+        if (nuevoEstado == "Cancelado")
+        {
+            RestaurarInventario(pedido);
+        }
+
+        pedido.Estado = nuevoEstado;
+
+        _pedidoRepository.GuardarCambios();
+
+        return true;
     }
 
     // Obtener indicadores administrativos
@@ -302,8 +302,9 @@ public class PedidoService : IPedidoService
     {
         foreach (var detalle in pedido.DetallesPedido)
         {
-            var producto = detalle.Producto
-                ?? _productoRepository.ObtenerPorId(detalle.ProductoId);
+            var producto = _productoRepository.ObtenerPorId(
+                detalle.ProductoId
+            );
 
             if (producto == null)
             {
@@ -314,14 +315,21 @@ public class PedidoService : IPedidoService
 
             producto.Stock += detalle.Cantidad;
 
-            _productoRepository.Actualizar(
+            bool actualizado = _productoRepository.Actualizar(
                 producto.Id,
                 producto
             );
+
+            if (!actualizado)
+            {
+                throw new InvalidOperationException(
+                    "No se pudo restaurar el inventario."
+                );
+            }
         }
     }
 
-    // Calcular respuesta pública del pedido
+    // Construir respuesta pública del pedido
     private PedidoRespuestaDto CrearRespuesta(Pedido pedido)
     {
         return new PedidoRespuestaDto
@@ -335,15 +343,21 @@ public class PedidoService : IPedidoService
             Total = pedido.Total,
             MetodoPago = pedido.MetodoPago,
             Estado = pedido.Estado,
+
             Detalles = pedido.DetallesPedido.Select(d =>
-                new DetallePedidoRespuestaDto
+            {
+                var producto = d.Producto
+                    ?? _productoRepository.ObtenerPorId(d.ProductoId);
+
+                return new DetallePedidoRespuestaDto
                 {
                     ProductoId = d.ProductoId,
-                    NombreProducto = d.Producto?.Nombre ?? "Producto",
+                    NombreProducto = producto?.Nombre ?? "Producto",
                     Cantidad = d.Cantidad,
                     PrecioUnitario = d.PrecioUnitario,
                     Subtotal = d.Subtotal
-                }).ToList()
+                };
+            }).ToList()
         };
     }
 

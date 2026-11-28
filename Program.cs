@@ -1,8 +1,8 @@
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.EntityFrameworkCore;
+
 using Microsoft.IdentityModel.Tokens;
-using Proyecto_Final_CapyGames_Back.Data;
+
 using Proyecto_Final_CapyGames_Back.Repositories;
 using Proyecto_Final_CapyGames_Back.Services;
 
@@ -57,7 +57,7 @@ builder.Services.AddScoped<IDetallePedidoService, DetallePedidoService>();
 builder.Services.AddScoped<IDireccionService, DireccionService>();
 builder.Services.AddScoped<IProductoService, ProductoService>();
 builder.Services.AddScoped<IUsuarioService, UsuarioService>();
-
+builder.Services.AddScoped<IPedidoService, PedidoService>();
 
 var jwt = builder.Configuration.GetSection("Jwt");
 
