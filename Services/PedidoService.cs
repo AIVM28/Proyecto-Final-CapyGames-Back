@@ -10,7 +10,7 @@ namespace Proyecto_Final_CapyGames_Back.Services;
 
 public class PedidoService : IPedidoService
 {
-    private readonly PostgreSqlDbContext _context;
+    private readonly SqlServerDbContext _context;
     private readonly IPedidoRepository _pedidoRepository;
     private readonly ICarritoRepository _carritoRepository;
     private readonly IDetalleCarritoService _detalleCarritoService;
@@ -18,7 +18,7 @@ public class PedidoService : IPedidoService
     private readonly IDireccionRepository _direccionRepository;
 
     public PedidoService(
-        PostgreSqlDbContext context,
+        SqlServerDbContext context,
         IPedidoRepository pedidoRepository,
         ICarritoRepository carritoRepository,
         IDetalleCarritoService detalleCarritoService,

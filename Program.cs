@@ -16,17 +16,17 @@ builder.Services.AddOpenApi();
 // CONFIGURACIÓN DE POSTGRESQL
 
 var connectionString = builder.Configuration
-    .GetConnectionString("PostgreSql");
+    .GetConnectionString("SqlServer");
 
 if (string.IsNullOrWhiteSpace(connectionString))
 {
     throw new InvalidOperationException(
-        "No se encontró la cadena de conexión PostgreSql."
+        "No se encontró la cadena de conexión SqlServer."
     );
 }
 
-builder.Services.AddDbContext<PostgreSqlDbContext>(options =>
-    options.UseNpgsql(connectionString)
+builder.Services.AddDbContext<SqlServerDbContext>(options =>
+    options.UseSqlServer(connectionString)
 );
 
 // REPOSITORIOS
@@ -44,14 +44,14 @@ builder.Services.AddDbContext<PostgreSqlDbContext>(options =>
 
 // ---------- POSTGRESQL (ACTIVO) ----------
 
-builder.Services.AddScoped<IUsuarioRepository, UsuarioPostgreSqlRepository>();
-builder.Services.AddScoped<ICategoriaRepository, CategoriaPostgreSqlRepository>();
-builder.Services.AddScoped<IProductoRepository, ProductoPostgreSqlRepository>();
-builder.Services.AddScoped<IDireccionRepository, DireccionPostgreSqlRepository>();
-builder.Services.AddScoped<ICarritoRepository, CarritoPostgreSqlRepository>();
-builder.Services.AddScoped<IDetalleCarritoRepository, DetalleCarritoPostgreSqlRepository>();
-builder.Services.AddScoped<IPedidoRepository, PedidoPostgreSqlRepository>();
-builder.Services.AddScoped<IDetallePedidoRepository, DetallePedidoPostgreSqlRepository>();
+builder.Services.AddScoped<IUsuarioRepository, UsuarioSqlServerRepository>();
+builder.Services.AddScoped<ICategoriaRepository, CategoriaSqlServerRepository>();
+builder.Services.AddScoped<IProductoRepository, ProductoSqlServerRepository>();
+builder.Services.AddScoped<IDireccionRepository, DireccionSqlServerRepository>();
+builder.Services.AddScoped<ICarritoRepository, CarritoSqlServerRepository>();
+builder.Services.AddScoped<IDetalleCarritoRepository, DetalleCarritoSqlServerRepository>();
+builder.Services.AddScoped<IPedidoRepository, PedidoSqlServerRepository>();
+builder.Services.AddScoped<IDetallePedidoRepository, DetallePedidoSqlServerRepository>();
 
 // ==========================================
 // SERVICIOS DE LA APLICACIÓN
