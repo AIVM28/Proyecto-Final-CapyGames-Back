@@ -10,7 +10,7 @@ namespace Proyecto_Final_CapyGames_Back.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[Authorize(Roles = "Cliente")]
 public class CarritoController : ControllerBase
 {
     private readonly ICarritoService _carritoService;
