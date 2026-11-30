@@ -13,10 +13,25 @@ namespace Proyecto_Final_CapyGames_Back.Controllers;
 public class AdminController : ControllerBase
 {
     private readonly IPedidoService _pedidoService;
+    private readonly ICategoriaService _categoriaService;
 
-    public AdminController(IPedidoService pedidoService)
+    public AdminController(
+        IPedidoService pedidoService,
+        ICategoriaService categoriaService)
     {
         _pedidoService = pedidoService;
+        _categoriaService = categoriaService;
+    }
+
+    // Consultar todas las categorías, activas e inactivas
+    // GET: api/admin/categorias
+
+    [HttpGet("categorias")]
+    public IActionResult ObtenerCategorias()
+    {
+        var categorias = _categoriaService.ObtenerTodasAdmin();
+
+        return Ok(categorias);
     }
 
     // Consultar todos los pedidos y filtrar por estado

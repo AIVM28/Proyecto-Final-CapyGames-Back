@@ -19,6 +19,11 @@ public class CategoriaService : ICategoriaService
         .ToList();
 }
 
+    public List<Categoria> ObtenerTodasAdmin()
+    {
+        return _repository.ObtenerTodas();
+    }
+
     public Categoria? ObtenerPorId(int id)
     {
         return _repository.ObtenerPorId(id);
